@@ -1,0 +1,32 @@
+# ---- Build output ----
+build/
+*.apk
+*.apk.idsig
+*.idsig
+
+# ---- Signing material (never commit keystores) ----
+*.keystore
+*.jks
+*.p12
+deps/debug.keystore
+
+# ---- Generated Java sources from aapt2 ----
+app/gen/
+gen/
+R.java
+
+# ---- IDE / editor ----
+.gradle/
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+
+# ---- OS junk ----
+.DS_Store
+Thumbs.db
+
+# ---- Termux / logs ----
+*.log
+tmp/

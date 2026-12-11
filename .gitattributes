@@ -1,0 +1,44 @@
+# Android
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Keystores / secrets
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+local.properties
+secrets.properties
+
+# Generated
+build/
+out/
+gen/
+app/gen/
+R.java
+
+# Gradle
+.gradle/
+gradle-app.setting
+.gradletasknamecache
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+nbproject/private/
+.cxx/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log

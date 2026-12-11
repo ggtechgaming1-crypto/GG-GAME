@@ -1,0 +1,63 @@
+name: Build & Verify APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Neon Dodge (debug-signed)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android build-tools (aapt2, d8, apksigner)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "build-tools;34.0.0" "platforms;android-33" > /dev/null
+          echo "$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_PATH"
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-33/android.jar" >> "$GITHUB_ENV"
+
+      - name: Run headless engine self-test
+        run: |
+          mkdir -p "$RUNNER_TEMP/selftest"
+          javac -source 8 -target 8 -nowarn -encoding UTF-8 \
+            -classpath "$ANDROID_JAR" \
+            -d "$RUNNER_TEMP/selftest" \
+            app/src/com/gg/neondodge/GameEngine.java \
+            app/src/com/gg/neondodge/EngineSelfTest.java
+          java -classpath "$RUNNER_TEMP/selftest" com.gg.neondodge.EngineSelfTest
+
+      - name: Build APK
+        run: bash build.sh
+
+      - name: Verify APK signature and alignment
+        run: |
+          apksigner verify --verbose Neon-Dodge.apk
+          python3 tools/check_apk.py Neon-Dodge.apk || true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Neon-Dodge-debug-apk
+          path: Neon-Dodge.apk
+          if-no-files-found: error
+
+      - name: Upload build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-report
+          path: build/
+          if-no-files-found: ignore

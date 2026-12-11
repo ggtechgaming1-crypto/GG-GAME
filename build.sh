@@ -1,16 +1,39 @@
-#!/data/data/com.termux/files/usr/bin/bash
-# Reusable build pipeline for Neon Dodge (Termux, no Gradle / no Android SDK).
-# Usage: bash build.sh
+#!/usr/bin/env bash
+# Reusable build pipeline for Neon Dodge (no Gradle / no Android SDK / no AndroidX).
+# Usage: bash build.sh            (optional: ANDROID_JAR=/path/to/android.jar bash build.sh)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP="$ROOT/app"
 BUILD="$ROOT/build"
 DEPS="$ROOT/deps"
-ANDROID_JAR="${ANDROID_JAR:-/storage/emulated/0/.ggcode_tools/android.jar}"
-TOOLS=/storage/emulated/0/.ggcode_tools
 PKG=com.gg.neondodge
 OUT="$ROOT/Neon-Dodge.apk"
+
+# --- locate tools -------------------------------------------------------------
+# Prefer a local zipalign (Android SDK / Termux); otherwise use the python fallback.
+ZIPALIGN=""
+command -v zipalign >/dev/null 2>&1 && ZIPALIGN="$(command -v zipalign)"
+ZIPALIGN_PY=""
+for p in "$ROOT/tools" /storage/emulated/0/.ggcode_tools; do
+  [ -f "$p/zipalign_py.py" ] && ZIPALIGN_PY="$p/zipalign_py.py" && break
+done
+
+# --- locate android.jar -------------------------------------------------------
+if [ -z "${ANDROID_JAR:-}" ]; then
+  for c in "$ROOT/libs/android.jar" "$ROOT/deps/android.jar" \
+           "${ANDROID_HOME:-/nonexistent}/platforms/android-33/android.jar" \
+           "${ANDROID_SDK_ROOT:-/nonexistent}/platforms/android-33/android.jar" \
+           /storage/emulated/0/.ggcode_tools/android.jar; do
+    if [ -n "$c" ] && [ -f "$c" ]; then ANDROID_JAR="$c"; break; fi
+  done
+fi
+[ -n "${ANDROID_JAR:-}" ] && [ -f "$ANDROID_JAR" ] || {
+  echo "ERROR: android.jar not found."
+  echo "       Put it at libs/android.jar or run: ANDROID_JAR=/path/android.jar bash build.sh"
+  exit 1
+}
+echo "    android.jar: $ANDROID_JAR"
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD/compiled" "$BUILD/classes" "$BUILD/dex" "$DEPS"
@@ -61,7 +84,14 @@ with zipfile.ZipFile(out) as z:
 PY
 
 echo "==> 6/7 4-byte align"
-python3 "$TOOLS/zipalign_py.py" "$BUILD/unsigned.apk" "$BUILD/aligned.apk" 4
+if [ -n "$ZIPALIGN" ]; then
+  "$ZIPALIGN" -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
+elif [ -n "$ZIPALIGN_PY" ]; then
+  python3 "$ZIPALIGN_PY" "$BUILD/unsigned.apk" "$BUILD/aligned.apk" 4
+else
+  echo "ERROR: no zipalign found (install zipalign or add tools/zipalign_py.py)."
+  exit 1
+fi
 
 echo "==> 7/7 sign (v1 + v2)"
 KS="$DEPS/debug.keystore"

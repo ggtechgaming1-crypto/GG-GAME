@@ -314,45 +314,77 @@ public final class Music implements Runnable {
     }
 
     /**
-     * Evil monster laugh: five descending "ha ha ha ha ha" bursts, each one a
-     * short wobbling saw+square syllable with its own pitch drop, so the boss
-     * clearly laughs at the player after killing them.
+     * Funny monster laugh — the Web Audio "playMonsterLaugh()" patch rendered
+     * offline into PCM. Five cartoony "Ha-ha-ha-ha-ha" syllables, each one a
+     * sawtooth whose pitch ramps exponentially down to 65% of its start value:
+     *
+     * <pre>
+     *   notes = [320, 290, 260, 230, 190]      // Hz, descending
+     *   step  = 0.16 s                          // syllable spacing
+     *   osc.frequency = freq -> freq * 0.65 over 0.13 s
+     *   gain = 0.30 @ +0.03 s -> 0.001 @ +0.14 s
+     * </pre>
+     *
+     * JS envelopes are exponential/linear perfectly, Java can't divide by zero,
+     * so {@link #pcmEnv} clamps to a small epsilon and reproduces the same
+     * curve shape.
      */
+    /** Frequencies (Hz) of the syllables, copied from the JS {@code notes} array. */
+    private static final float[] LAUGH_NOTES = {320f, 290f, 260f, 230f, 190f};
+    private static final float LAUGH_STEP = 0.16f;      // seconds between "ha"s
+    private static final float LAUGH_HOLD = 0.15f;      // osc.stop() - osc.start()
+    private static final float LAUGH_BEND = 0.13f;      // ramps to 65% by here
+    private static final float LAUGH_BEND_RATIO = 0.65f;
+    private static final float LAUGH_PEAK = 0.30f;      // linearRampToValueAtTime
+    private static final float LAUGH_TAIL = 0.001f;     // exponentialRampToValueAtTime
+    private static final float LAUGH_FLOOR = 0.01f;     // first setValueAtTime
+
     private static short[] buildLaugh() {
-        int n = (int) (1.9f * SR);
+        int n = (int) ((LAUGH_NOTES.length - 1) * LAUGH_STEP * SR) + (int) (LAUGH_HOLD * SR) + 1;
         float[] mix = new float[n];
-        // pitch (Hz) and start offset (s) of every single "ha"
-        float[] pitch = {235f, 210f, 188f, 165f, 140f};
-        float[] at = {0.00f, 0.30f, 0.60f, 0.90f, 1.22f};
-        for (int s = 0; s < pitch.length; s++) {
-            int start = (int) (at[s] * SR);
-            int len = (int) (0.26f * SR);
+        for (int s = 0; s < LAUGH_NOTES.length; s++) {
+            int start = (int) (s * LAUGH_STEP * SR);
+            int len = (int) (LAUGH_HOLD * SR);
             double ph = 0.0;
             for (int i = 0; i < len; i++) {
                 int idx = start + i;
                 if (idx < 0) continue;
                 if (idx >= mix.length) break;
                 float t = i / (float) SR;
-                // "ha" = fast attack, quick decay, slight downward pitch bend
-                float f = pitch[s] * (1f - 0.22f * t);
+                // exponentialRampToValueAtTime(freq * 0.65, start + 0.13)
+                float f = LAUGH_NOTES[s];
+                if (t < LAUGH_BEND) {
+                    double k = t / LAUGH_BEND;
+                    f *= (float) Math.pow(LAUGH_BEND_RATIO, k);
+                } else {
+                    f *= LAUGH_BEND_RATIO;
+                }
                 ph += f / SR;
-                float env = (float) Math.min(1.0, t * 60.0) * (float) Math.exp(-7.5f * t);
-                float vowel = osc(2, ph) * 0.55f + osc(0, ph * 2.0) * 0.22f
-                        + osc(3, ph * 0.5) * 0.20f;
-                // wobble makes it sound mocking
-                vowel *= 1f + 0.18f * (float) Math.sin(t * 70f);
-                mix[idx] += vowel * env * 0.7f;
+                mix[idx] += pcmEnv(t, LAUGH_FLOOR, LAUGH_PEAK, LAUGH_TAIL, LAUGH_BEND)
+                        * saw(ph);
             }
         }
-        // deep monster growl under the laugh
-        double gph = 0.0;
-        for (int i = 0; i < n; i++) {
-            float t = i / (float) SR;
-            gph += (58f - 12f * t) / SR;
-            float genv = (float) Math.exp(-0.8f * t);
-            mix[i] += osc(1, gph) * 0.16f * genv;
-        }
-        return toPcm(mix, 0.95f);
+        return toPcm(mix, 1.0f);
+    }
+
+    /**
+     * Reproduces the JS gain automation: hold {@code floor}, linear ramp to
+     * {@code peak} over 0.03 s, exponential ramp down to {@code tail} at
+     * {@code bend}, silence after.
+     */
+    private static float pcmEnv(float t, float floor, float peak, float tail, float end) {
+        if (t < 0f || t > end) return 0f;
+        if (t < 0.03f) return floor + (peak - floor) * (t / 0.03f);
+        float k = (t - 0.03f) / (end - 0.03f);
+        return (float) (peak * Math.pow(Math.max(tail, 1e-6f) / peak, k));
+    }
+
+    /** Band-limited-ish sawtooth: raw ramp softened so 320 Hz doesn't alias hard. */
+    private static float saw(double phase) {
+        double p = phase - Math.floor(phase);
+        double s = 2.0 * p - 1.0;
+        double lp = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * p));
+        return (float) (s * 0.8 + lp * 0.2);
     }
 
     /** Fired when a giant monster kills the player: it laughs "HAHAHA HA HA HA". */

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="neon_bg">#FF060814</color>
+    <color name="neon_cyan">#FF35F0FF</color>
+    <color name="neon_pink">#FFFF3D81</color>
+    <color name="neon_icon_bg">#FF0B1026</color>
+</resources>
